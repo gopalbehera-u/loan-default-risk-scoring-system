@@ -17,6 +17,7 @@ import pandas as pd
 import numpy as np
 import joblib
 import json
+import shap
 import matplotlib.pyplot as plt
 import os
 
@@ -458,18 +459,12 @@ elif page == "Risk Predictor":
             )
 
             try:
-                # Manual linear SHAP-equivalent calculation (no `shap` package needed).
-                # For a linear model, SHAP's contribution is exactly:
-                #     coefficient * (feature_value - average_feature_value)
-                # This avoids the `shap` package's dependency on `llvmlite`, which has
-                # no prebuilt wheels for very new Python versions on some hosts.
-                background_mean = background_data.mean(axis=0)
-                coefficients = model.coef_[0]
-                contributions = coefficients * (input_scaled[0] - background_mean)
+                explainer = shap.LinearExplainer(model, background_data)
+                shap_values = explainer.shap_values(input_scaled)[0]
 
                 shap_df = pd.DataFrame({
                     "feature": feature_names,
-                    "impact": contributions
+                    "impact": shap_values
                 })
                 shap_df["abs_impact"] = shap_df["impact"].abs()
                 shap_df = shap_df.sort_values("abs_impact", ascending=True).tail(10)
@@ -484,7 +479,7 @@ elif page == "Risk Predictor":
                 bars = ax.barh(shap_df["feature"], shap_df["impact"], color=bar_colors,
                                 edgecolor=COLORS["border"], linewidth=0.6)
                 ax.axvline(0, color=COLORS["text_muted"], linewidth=0.8)
-                ax.set_xlabel("Contribution to Default Risk (log-odds)", color=COLORS["text"])
+                ax.set_xlabel("SHAP Value (Impact on Default Risk)", color=COLORS["text"])
                 ax.set_title("Top Features Driving This Prediction", color=COLORS["text"], fontsize=12)
                 ax.tick_params(colors=COLORS["text_muted"])
                 for spine in ax.spines.values():
@@ -512,7 +507,7 @@ elif page == "Risk Predictor":
                 st.pyplot(fig)
                 plt.close(fig)
             except Exception as e:
-                st.info(f"Explanation could not be generated: {e}")
+                st.info(f"SHAP explanation could not be generated: {e}")
 
             with st.expander("See raw input features sent to the model"):
                 st.dataframe(input_df.T.rename(columns={0: "Value"}))
